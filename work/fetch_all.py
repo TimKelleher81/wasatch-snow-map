@@ -10,11 +10,11 @@ NOW = dt.datetime.now(dt.timezone.utc)
 OUT = {"fetched": NOW.isoformat(), "bbox": [W, E, S, N], "errors": []}
 
 HTTP = urllib3.PoolManager(maxsize=8)   # keeps connections open between requests instead of reconnecting every time
-def raw(u, accept="application/json", tries=4):
+def raw(u, accept="application/json", tries=4, timeout=45):
     err = None
     for i in range(tries):
         try:
-            q = HTTP.request("GET", u, headers={"User-Agent": UA, "Accept": accept}, timeout=45, retries=urllib3.Retry(connect=0, read=0, redirect=5))
+            q = HTTP.request("GET", u, headers={"User-Agent": UA, "Accept": accept}, timeout=timeout, retries=urllib3.Retry(connect=0, read=0, redirect=5))
             if q.status >= 400: raise RuntimeError(f"HTTP {q.status} {u}")
             r = q.data
             if r[:2] == b"\x1f\x8b": r = gzip.decompress(r)
@@ -22,9 +22,9 @@ def raw(u, accept="application/json", tries=4):
         except Exception as e:
             err = e; time.sleep(1.5 * (i + 1))
     raise err
-def getj(u, accept="application/geo+json", tries=4):
+def getj(u, accept="application/geo+json", tries=4, timeout=45):
     for i in range(3):
-        b = raw(u, accept, tries)
+        b = raw(u, accept, tries, timeout)
         try: return json.loads(b.decode("utf-8-sig"))
         except Exception: time.sleep(3)
     raise RuntimeError("bad json " + u)
@@ -33,13 +33,13 @@ def note(msg): OUT["errors"].append(msg); print("WARN", msg)
 
 # ---------------- SNOTEL ----------------
 def snotel():
-    st = [s for s in getj("https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/stations?stationTriplets=*:UT:SNTL", "application/json", 2)
+    st = [s for s in getj("https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/stations?stationTriplets=*:UT:SNTL", "application/json", 2, 30)
           if inbox(s["latitude"], s["longitude"])]
     tz = {s["stationTriplet"]: s.get("dataTimeZone", -8) for s in st}
     begin = (NOW - dt.timedelta(hours=110)).strftime("%Y-%m-%d %H:00")
     trip = ",".join(s["stationTriplet"] for s in st)
     dd = getj("https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/data?" + urllib.parse.urlencode(
-        {"stationTriplets": trip, "elements": "SNWD,WTEQ,TOBS", "duration": "HOURLY", "beginDate": begin, "endDate": "2030-01-01"}), "application/json", 2)
+        {"stationTriplets": trip, "elements": "SNWD,WTEQ,TOBS", "duration": "HOURLY", "beginDate": begin, "endDate": "2030-01-01"}), "application/json", 2, 30)
     m = {d["stationTriplet"]: {e["stationElement"]["elementCode"]: e["values"] for e in d["data"]} for d in dd}
     out = []
     for s in st:

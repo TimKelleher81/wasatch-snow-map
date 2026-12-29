@@ -24,6 +24,9 @@ STEPS = [
   ("wind vs normal", ["python3", "windanom.py"], 600),
   ("build final", ["python3", "build3.py"], 300),
 ]
+# These ask USDA for snow sensor data. When it is down they would only wait and time out, so skip them and keep their last data.
+USDA = {"station history (analysis)", "pre-storm wind", "critical weather", "Brief strips"}
+usda_down = False
 log = []; t0 = time.time()
 def step(name, cmd, to):
     s = time.time(); out = ""
@@ -34,7 +37,12 @@ def step(name, cmd, to):
     log.append({"step": name, "ok": ok, "sec": round(time.time() - s, 1), "note": " | ".join(tail)[:300]})
     print(("OK  " if ok else "FAIL"), f"{time.time()-s:6.1f}s", name, "" if ok else "→ " + " | ".join(tail)[:300], flush=True)
     if name.startswith("stations,"): print("     " + ", ".join(l[5:] for l in out.splitlines() if l.startswith("time ")), flush=True)
-for x in STEPS: step(*x)
+for name, cmd, to in STEPS:
+    if usda_down and name in USDA:
+        log.append({"step": name, "ok": False, "sec": 0, "note": "skipped: USDA snow sensor data is not answering"}); print("SKIP        ", name, "(USDA is down)", flush=True); continue
+    if usda_down and name.endswith("SNOTEL history"): to = 45   # its weather service part comes first and is quick
+    step(name, cmd, to)
+    if name.startswith("stations,"): usda_down = not log[-1]["ok"] or any(e.startswith("snotel failed") for e in json.load(open("data_all.json"))["errors"])
 d = json.load(open("data.json"))   # sanity: valid JSON with the keys the page needs
 need = ["fetched", "wx", "snotel", "grid", "uac", "tiles"]
 missing = [k for k in need if not d.get(k)]
