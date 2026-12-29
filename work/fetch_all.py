@@ -296,9 +296,16 @@ def udot():
 if __name__ == "__main__":
     import sys
     jobs = sys.argv[1:] or ["snotel", "stations", "grid", "points", "products", "avz", "radar_meta", "udot"]
-    for j in jobs:
-        try: globals()[j if j != "stations" else "stations"]()
-        except Exception as e: note(f"{j} failed: {e}")
+    # One queue per data provider: providers run side by side, but each provider still sees one job at a time.
+    NWS = ("stations", "grid", "points", "products")
+    queues = [[j for j in jobs if j in NWS]] + [[j] for j in jobs if j not in NWS]
+    def run(queue):
+        for j in queue:
+            t = time.time()
+            try: globals()[j]()
+            except Exception as e: note(f"{j} failed: {e}")
+            print(f"time {j} {time.time() - t:.0f}s", flush=True)
+    with ThreadPoolExecutor(len(queues)) as pool: list(pool.map(run, queues))
     prev = json.load(open("data_all.json")) if os.path.exists("data_all.json") and sys.argv[1:] else {}
     prev.update(OUT)
     json.dump(prev, open("data_all.json", "w"), ensure_ascii=False)
