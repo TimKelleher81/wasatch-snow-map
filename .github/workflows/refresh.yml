@@ -1,4 +1,7 @@
 name: Refresh data
+# Each run starts the next one about 30 minutes after its own start ("next" job below), because GitHub
+# often starts scheduled runs hours late or skips them. The schedule only restarts the chain if it breaks.
+# To pause updates: Actions → Refresh data → ⋯ → Disable workflow.
 on:
   schedule:
     - cron: "7,37 * * * *"
@@ -9,29 +12,68 @@ permissions:
   contents: write
   pages: write
   id-token: write
-concurrency: { group: refresh, cancel-in-progress: false }
 jobs:
   refresh:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    concurrency: { group: refresh, cancel-in-progress: false }
     environment: { name: github-pages, url: "${{ steps.deploy.outputs.page_url }}" }
+    outputs: { started: "${{ steps.clock.outputs.started }}" }
     steps:
+      - id: clock
+        run: echo "started=$(date +%s)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
       - name: Unpack the project
         run: |
           for f in bundle-*.zip; do unzip -q -o "$f"; done
+          git checkout -- .   # files tracked in the repo win over the copies in the bundles
           ln -sfn ../site/t work/t
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install numpy pillow
+      # Everything the refresh generates, so a source that fails keeps its data from the last run, not from the bundles.
       - uses: actions/cache/restore@v4
-        with: { path: work/uacapi, key: "uac-${{ github.run_id }}", restore-keys: uac- }
+        with:
+          path: &state |
+            work/uacapi
+            work/nohrsc
+            work/nwsavy
+            work/ns/hourly.json
+            work/uv/uv.json
+            work/ana/raw.json
+            work/ana.json
+            work/alta_status.json
+            work/aq.json
+            work/crit.json
+            work/data.json
+            work/data_all.json
+            work/grid_all.json
+            work/home.json
+            work/models.json
+            work/models5.json
+            work/nextstorm.json
+            work/obs_sf.json
+            work/ridge.json
+            work/rx.json
+            work/sh.json
+            work/snotel_daily.json
+            work/strip.json
+            work/uac_full.json
+            work/uacobs.json
+            work/windanom.json
+            site/t/radar_*.png
+            site/t/goes_ir.png
+            site/t/goes_vis.jpg
+          key: state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: state-
       - name: Fetch everything and rebuild
         env: { UAC_TOKEN: "${{ secrets.UAC_TOKEN }}" }
         run: python3 work/refresh.py
       - uses: actions/cache/save@v4
         if: always()
-        with: { path: work/uacapi, key: "uac-${{ github.run_id }}" }
+        with:
+          path: *state
+          key: state-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Keep the schedule alive
         run: |
           if [ "$(date -u +%d%H)" = "0112" ] || [ ! -f alive.txt ]; then
@@ -44,3 +86,21 @@ jobs:
         with: { path: site }
       - id: deploy
         uses: actions/deploy-pages@v4
+  next:
+    needs: refresh
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    # Only one chain at a time: a newer run's "next" replaces an older one that is still waiting.
+    concurrency: { group: refresh-next, cancel-in-progress: true }
+    permissions: { actions: write }
+    steps:
+      - name: Wait, then start the next refresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STARTED: ${{ needs.refresh.outputs.started }}
+        run: |
+          wait=$(( ${STARTED:-$(date +%s)} + 1800 - $(date +%s) ))
+          [ "$wait" -lt 60 ] && wait=60
+          echo "Next refresh in $((wait / 60)) min"; sleep "$wait"
+          gh workflow run refresh.yml --repo "$GITHUB_REPOSITORY" --ref main
