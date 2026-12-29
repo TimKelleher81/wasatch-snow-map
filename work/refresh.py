@@ -1,6 +1,6 @@
-"""Hourly refresh: fetch every source, rebuild data.json, copy into ../site. Any step that fails keeps the last good file."""
+"""Hourly refresh: fetch every source, rebuild data.json, copy into ../site. Any step that fails keeps the last good file.
+Radar (radar2.py) and road cams (cams.py) run on their own; assemble.py puts the three together."""
 import subprocess, json, time, datetime as dt, shutil, sys, os
-from concurrent.futures import ThreadPoolExecutor
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 STEPS = [
   ("stations, forecast grid, NWS products, UDOT", ["python3", "fetch_all.py"], 600),
@@ -19,13 +19,11 @@ STEPS = [
   ("Alta lifts & road", ["python3", "alta.py"], 120),
   ("air quality", ["python3", "aq.py"], 180),
   ("NWS mountain weather, SNOTEL history", ["python3", "fetch_misc.py"], 180),
-  "wait for radar",
   ("build pass 1", ["python3", "build3.py"], 300),
   ("drive times & storm window", ["python3", "home.py"], 300),
   ("wind vs normal", ["python3", "windanom.py"], 600),
   ("build final", ["python3", "build3.py"], 300),
 ]
-RADAR = ("radar & satellite", ["python3", "radar2.py"], 300)   # needs nothing from the other steps, so it runs beside them
 log = []; t0 = time.time()
 def step(name, cmd, to):
     s = time.time(); out = ""
@@ -36,11 +34,7 @@ def step(name, cmd, to):
     log.append({"step": name, "ok": ok, "sec": round(time.time() - s, 1), "note": " | ".join(tail)[:300]})
     print(("OK  " if ok else "FAIL"), f"{time.time()-s:6.1f}s", name, "" if ok else "→ " + " | ".join(tail)[:300], flush=True)
     if name.startswith("stations,"): print("     " + ", ".join(l[5:] for l in out.splitlines() if l.startswith("time ")), flush=True)
-with ThreadPoolExecutor(1) as side:
-    radar = side.submit(step, *RADAR)
-    for x in STEPS:
-        if x == "wait for radar": radar.result()
-        else: step(*x)
+for x in STEPS: step(*x)
 d = json.load(open("data.json"))   # sanity: valid JSON with the keys the page needs
 need = ["fetched", "wx", "snotel", "grid", "uac", "tiles"]
 missing = [k for k in need if not d.get(k)]

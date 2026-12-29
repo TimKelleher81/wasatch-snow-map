@@ -227,31 +227,39 @@ def radar_meta():
     print("radar valid", m["valid"])
 
 # ---------------- UDOT ----------------
-def udot():
-    B = "https://udottraffic.utah.gov"
-    def g(u, b=False):
-        for i in range(4):
-            r = raw(B + u, "*/*")
-            if b: return r
-            s = r.decode("utf-8-sig", "ignore")
-            if "mapIcons" not in u or s.lstrip().startswith("{"): return s
-            time.sleep(4 + 3 * i)
-        raise RuntimeError("udot " + u)
-    txt = lambda h: re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"<script.*?</script>", "", h, flags=re.S)))).strip()
-    MTN = r"SR-?210|SR-?190|SR-?224|SR-?248|SR-?92\b|SR-?150|SR-?32\b|SR-?35\b|SR-?39\b|SR-?226|SR-?167|SR-?158|SR-?65\b|US-?40|US-?189|I-?80|I-?84|Parley|Cottonwood|Mayflower|Tibble|Snowbasin|Trappers|Mirror Lake|Kamas|Wolf Creek|Ogden Canyon|Provo Canyon|Alpine Loop|Guardsman|Brighton|Alta|Snowbird|Sundance|Huntsville|Eden"
-    route_re = re.compile(MTN, re.I)
-    def group(n):
-        if re.search(r"Little Cottonwood|SR-?210", n) and "Wasatch Blvd / 3650" not in n: return "LCC"
-        if re.search(r"Big Cottonwood|SR-?190 @ (Brighton|Solitude|Silver|Cardiff|Butler|S-Curves|Dogwood)", n): return "BCC"
-        if re.search(r"Parley|I-?80|SR-?224|SR-?248|US-?40|Mayflower|Summit Park|Marsac|Kimball", n): return "PC"
-        if re.search(r"SR-?92|US-?189|Tibble|Provo Canyon|Sundance|Alpine Loop", n): return "PRO"
-        if re.search(r"SR-?39|SR-?226|SR-?167|SR-?158|I-?84|Ogden|Snowbasin|Trappers|Huntsville|Eden|US-?89", n): return "OGD"
-        if re.search(r"SR-?150|SR-?32|SR-?35|Kamas|Mirror|Wolf Creek|Oakley", n): return "UIN"
-        return None
-    cams = [c for c in json.loads(g("/map/mapIcons/Cameras"))["item2"] if inbox(*c["location"])]
+UDOT = "https://udottraffic.utah.gov"
+def g(u, b=False):
+    for i in range(4):
+        r = raw(UDOT + u, "*/*")
+        if b: return r
+        s = r.decode("utf-8-sig", "ignore")
+        if "mapIcons" not in u or s.lstrip().startswith("{"): return s
+        time.sleep(4 + 3 * i)
+    raise RuntimeError("udot " + u)
+txt = lambda h: re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"<script.*?</script>", "", h, flags=re.S)))).strip()
+MTN = r"SR-?210|SR-?190|SR-?224|SR-?248|SR-?92\b|SR-?150|SR-?32\b|SR-?35\b|SR-?39\b|SR-?226|SR-?167|SR-?158|SR-?65\b|US-?40|US-?189|I-?80|I-?84|Parley|Cottonwood|Mayflower|Tibble|Snowbasin|Trappers|Mirror Lake|Kamas|Wolf Creek|Ogden Canyon|Provo Canyon|Alpine Loop|Guardsman|Brighton|Alta|Snowbird|Sundance|Huntsville|Eden"
+route_re = re.compile(MTN, re.I)
+def group(n):
+    if re.search(r"Little Cottonwood|SR-?210", n) and "Wasatch Blvd / 3650" not in n: return "LCC"
+    if re.search(r"Big Cottonwood|SR-?190 @ (Brighton|Solitude|Silver|Cardiff|Butler|S-Curves|Dogwood)", n): return "BCC"
+    if re.search(r"Parley|I-?80|SR-?224|SR-?248|US-?40|Mayflower|Summit Park|Marsac|Kimball", n): return "PC"
+    if re.search(r"SR-?92|US-?189|Tibble|Provo Canyon|Sundance|Alpine Loop", n): return "PRO"
+    if re.search(r"SR-?39|SR-?226|SR-?167|SR-?158|I-?84|Ogden|Snowbasin|Trappers|Huntsville|Eden|US-?89", n): return "OGD"
+    if re.search(r"SR-?150|SR-?32|SR-?35|Kamas|Mirror|Wolf Creek|Oakley", n): return "UIN"
+    return None
+POOL = ThreadPoolExecutor(6)
+def tips(kind, items):   # tooltip text for every item in the box, fetched side by side; items that fail are left out
+    items = [x for x in items if inbox(*x["location"])]
+    def one(x):
+        try: return x, txt(g(f"/tooltip/{kind}/{x['itemId']}?lang=en"))
+        except Exception: return x, None
+    return [(x, t) for x, t in POOL.map(one, items) if t is not None]
+
+def cams():
+    """Road camera photos. Run on their own by cams.py -> cams.json + cam/*.jpg."""
+    found = [c for c in json.loads(g("/map/mapIcons/Cameras"))["item2"] if inbox(*c["location"])]
     os.makedirs("cam", exist_ok=True)
     from PIL import Image
-    pool = ThreadPoolExecutor(6)
     # Each camera's name and photo address take one request per camera (1,300+), so look them up once a day, not every run.
     today = NOW.strftime("%Y-%m-%d"); known = json.load(open("cam_names.json")) if os.path.exists("cam_names.json") else {}
     if known.get("day") != today: known = {"day": today, "cams": {}}
@@ -263,6 +271,7 @@ def udot():
         try: n, im = known["cams"].get(c["itemId"]) or lookup(c)
         except Exception: return None
         grp = group(n)
+        if "Big Cottonwood" in n: grp = "BCC"
         if not grp or not route_re.search(n): return None
         if grp in ("PC", "OGD", "PRO") and re.search(r"@ \d+ [NSEW]\b|Main St|Center St|Blvd /", n) and not re.search(r"Canyon|Summit|Pass|Mayflower|Trappers|Snowbasin", n): return None
         if not im: return None
@@ -273,14 +282,13 @@ def udot():
         m = re.search(r"MP ([\d.]+)", n)
         return {"id": c["itemId"], "lat": c["location"][0], "lon": c["location"][1], "n": n, "g": grp, "mp": float(m.group(1)) if m else 0, "f": fn,
                 "t": NOW.isoformat()}
-    R = sorted([r for r in pool.map(cam, cams) if r], key=lambda r: (r["g"], r["mp"]))
+    R = sorted([r for r in POOL.map(cam, found) if r], key=lambda r: (r["g"], r["mp"]))
     json.dump(known, open("cam_names.json", "w"))
-    def tips(kind, items):   # tooltip text for every item in the box, fetched side by side; items that fail are left out
-        items = [x for x in items if inbox(*x["location"])]
-        def one(x):
-            try: return x, txt(g(f"/tooltip/{kind}/{x['itemId']}?lang=en"))
-            except Exception: return x, None
-        return [(x, t) for x, t in pool.map(one, items) if t is not None]
+    if not R: raise RuntimeError("no camera photos")
+    json.dump({"fetched": NOW.isoformat(), "cams": R}, open("cams.json", "w"), ensure_ascii=False)
+    print("udot cams", len(found), "->", len(R), {k: sum(r['g'] == k for r in R) for k in ('LCC', 'BCC', 'PC', 'PRO', 'OGD', 'UIN')})
+
+def udot():   # events, signs, passes, posts; the camera photos are added when the site is put together (assemble.py)
     ev = []
     for e, t in tips("Incidents", json.loads(g("/map/mapIcons/Incidents"))["item2"] + json.loads(g("/map/mapIcons/Construction"))["item2"]):
         if route_re.search(t): ev.append({"lat": e["location"][0], "lon": e["location"][1], "t": re.sub(r"^(Incident|Construction) ", "", t)})
@@ -299,8 +307,8 @@ def udot():
     h = re.sub(r"<script.*?</script>|<style.*?</style>", "", h, flags=re.S)
     s = re.sub(r"[ \t]+", " ", re.sub(r"\n\s*\n+", "\n", html.unescape(re.sub(r"<[^>]+>", "\n", h))))
     banner = s[s.find("Traction Law Alert"):s.find("Click for full Traction Law")].strip() if "Traction Law Alert" in s else ""
-    OUT["udot"] = {"fetched": NOW.isoformat(), "cams": R, "events": ev, "signs": sg, "passes": mp, "posts": posts, "banner": banner}
-    print("udot cams", len(R), {k: sum(r['g'] == k for r in R) for k in ('LCC', 'BCC', 'PC', 'PRO', 'OGD', 'UIN')}, "events", len(ev), "signs", len(sg), "passes", len(mp), "posts", len(posts))
+    OUT["udot"] = {"fetched": NOW.isoformat(), "cams": [], "events": ev, "signs": sg, "passes": mp, "posts": posts, "banner": banner}
+    print("udot events", len(ev), "signs", len(sg), "passes", len(mp), "posts", len(posts))
 
 if __name__ == "__main__":
     import sys
