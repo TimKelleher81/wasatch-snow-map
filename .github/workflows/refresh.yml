@@ -44,6 +44,7 @@ jobs:
             work/ana.json
             work/alta_status.json
             work/aq.json
+            work/cam_names.json
             work/crit.json
             work/data.json
             work/data_all.json

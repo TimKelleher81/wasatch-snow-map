@@ -22,9 +22,9 @@ def raw(u, accept="application/json", tries=4):
         except Exception as e:
             err = e; time.sleep(1.5 * (i + 1))
     raise err
-def getj(u, accept="application/geo+json"):
+def getj(u, accept="application/geo+json", tries=4):
     for i in range(3):
-        b = raw(u, accept)
+        b = raw(u, accept, tries)
         try: return json.loads(b.decode("utf-8-sig"))
         except Exception: time.sleep(3)
     raise RuntimeError("bad json " + u)
@@ -33,13 +33,13 @@ def note(msg): OUT["errors"].append(msg); print("WARN", msg)
 
 # ---------------- SNOTEL ----------------
 def snotel():
-    st = [s for s in getj("https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/stations?stationTriplets=*:UT:SNTL", "application/json")
+    st = [s for s in getj("https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/stations?stationTriplets=*:UT:SNTL", "application/json", 2)
           if inbox(s["latitude"], s["longitude"])]
     tz = {s["stationTriplet"]: s.get("dataTimeZone", -8) for s in st}
     begin = (NOW - dt.timedelta(hours=110)).strftime("%Y-%m-%d %H:00")
     trip = ",".join(s["stationTriplet"] for s in st)
     dd = getj("https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/data?" + urllib.parse.urlencode(
-        {"stationTriplets": trip, "elements": "SNWD,WTEQ,TOBS", "duration": "HOURLY", "beginDate": begin, "endDate": "2030-01-01"}), "application/json")
+        {"stationTriplets": trip, "elements": "SNWD,WTEQ,TOBS", "duration": "HOURLY", "beginDate": begin, "endDate": "2030-01-01"}), "application/json", 2)
     m = {d["stationTriplet"]: {e["stationElement"]["elementCode"]: e["values"] for e in d["data"]} for d in dd}
     out = []
     for s in st:
@@ -251,40 +251,46 @@ def udot():
     cams = [c for c in json.loads(g("/map/mapIcons/Cameras"))["item2"] if inbox(*c["location"])]
     os.makedirs("cam", exist_ok=True)
     from PIL import Image
+    pool = ThreadPoolExecutor(6)
+    # Each camera's name and photo address take one request per camera (1,300+), so look them up once a day, not every run.
+    today = NOW.strftime("%Y-%m-%d"); known = json.load(open("cam_names.json")) if os.path.exists("cam_names.json") else {}
+    if known.get("day") != today: known = {"day": today, "cams": {}}
+    def lookup(c):
+        h = g(f"/tooltip/Cameras/{c['itemId']}?lang=en"); im = re.findall(r'data-lazy="(/map/Cctv/\d+)"', h)
+        known["cams"][c["itemId"]] = [txt(h).replace("Camera", "", 1).split("My Cameras")[0].strip(), im[0] if im else None]
+        return known["cams"][c["itemId"]]
     def cam(c):
-        try: h = g(f"/tooltip/Cameras/{c['itemId']}?lang=en")
+        try: n, im = known["cams"].get(c["itemId"]) or lookup(c)
         except Exception: return None
-        n = txt(h).replace("Camera", "", 1).split("My Cameras")[0].strip()
         grp = group(n)
         if not grp or not route_re.search(n): return None
         if grp in ("PC", "OGD", "PRO") and re.search(r"@ \d+ [NSEW]\b|Main St|Center St|Blvd /", n) and not re.search(r"Canyon|Summit|Pass|Mayflower|Trappers|Snowbasin", n): return None
-        im = re.findall(r'data-lazy="(/map/Cctv/\d+)"', h)
         if not im: return None
-        try: img = Image.open(io.BytesIO(g(im[0], True))).convert("RGB")
-        except Exception: return None
+        try: img = Image.open(io.BytesIO(g(im, True))).convert("RGB")
+        except Exception: known["cams"].pop(c["itemId"], None); return None   # look this one up again next run
         if img.width > 960: img = img.resize((960, round(img.height * 960 / img.width)))
         fn = f"cam/{c['itemId']}.jpg"; img.save(fn, "JPEG", quality=72)
         m = re.search(r"MP ([\d.]+)", n)
         return {"id": c["itemId"], "lat": c["location"][0], "lon": c["location"][1], "n": n, "g": grp, "mp": float(m.group(1)) if m else 0, "f": fn,
                 "t": NOW.isoformat()}
-    R = sorted([r for r in ThreadPoolExecutor(4).map(cam, cams) if r], key=lambda r: (r["g"], r["mp"]))
+    R = sorted([r for r in pool.map(cam, cams) if r], key=lambda r: (r["g"], r["mp"]))
+    json.dump(known, open("cam_names.json", "w"))
+    def tips(kind, items):   # tooltip text for every item in the box, fetched side by side; items that fail are left out
+        items = [x for x in items if inbox(*x["location"])]
+        def one(x):
+            try: return x, txt(g(f"/tooltip/{kind}/{x['itemId']}?lang=en"))
+            except Exception: return x, None
+        return [(x, t) for x, t in pool.map(one, items) if t is not None]
     ev = []
-    for e in json.loads(g("/map/mapIcons/Incidents"))["item2"] + json.loads(g("/map/mapIcons/Construction"))["item2"]:
-        if not inbox(*e["location"]): continue
-        try: t = txt(g(f"/tooltip/Incidents/{e['itemId']}?lang=en"))
-        except Exception: continue
+    for e, t in tips("Incidents", json.loads(g("/map/mapIcons/Incidents"))["item2"] + json.loads(g("/map/mapIcons/Construction"))["item2"]):
         if route_re.search(t): ev.append({"lat": e["location"][0], "lon": e["location"][1], "t": re.sub(r"^(Incident|Construction) ", "", t)})
     sg = []
-    for x in json.loads(g("/map/mapIcons/MessageSigns"))["item2"]:
-        if not inbox(*x["location"]): continue
-        try: t = txt(g(f"/tooltip/MessageSigns/{x['itemId']}?lang=en")).replace("Overhead Digital Sign", "").strip()
-        except Exception: continue
+    for x, t in tips("MessageSigns", json.loads(g("/map/mapIcons/MessageSigns"))["item2"]):
+        t = t.replace("Overhead Digital Sign", "").strip()
         if route_re.search(t) and not re.search(r"\bI-15\b|Bangerter|Legacy", t): sg.append({"lat": x["location"][0], "lon": x["location"][1], "t": t})
     mp = []
-    for x in json.loads(g("/map/mapIcons/MountainPasses"))["item2"]:
-        if not inbox(*x["location"]): continue
-        try: mp.append({"lat": x["location"][0], "lon": x["location"][1], "t": txt(g(f"/tooltip/MountainPasses/{x['itemId']}?lang=en"))[:600]})
-        except Exception: pass
+    for x, t in tips("MountainPasses", json.loads(g("/map/mapIcons/MountainPasses"))["item2"]):
+        mp.append({"lat": x["location"][0], "lon": x["location"][1], "t": t[:600]})
     # @UDOTCottonwoods posts (WordPress REST, dated)
     posts = []
     for p in json.loads(raw("https://cottonwoodcanyons.udot.utah.gov/wp-json/wp/v2/posts?per_page=10&_fields=date_gmt,title,content,link")):
@@ -309,7 +315,10 @@ if __name__ == "__main__":
             except Exception as e: note(f"{j} failed: {e}")
             print(f"time {j} {time.time() - t:.0f}s", flush=True)
     with ThreadPoolExecutor(len(queues)) as pool: list(pool.map(run, queues))
-    prev = json.load(open("data_all.json")) if os.path.exists("data_all.json") and sys.argv[1:] else {}
+    last = json.load(open("data_all.json")) if os.path.exists("data_all.json") else {}
+    # USDA has outages. Every SNOTEL reading carries its own time, so keep the last ones instead of failing the whole build.
+    if "snotel" in jobs and "snotel" not in OUT and last.get("snotel"): OUT["snotel"] = last["snotel"]; note("snotel: kept the last run's readings")
+    prev = last if sys.argv[1:] else {}
     prev.update(OUT)
     json.dump(prev, open("data_all.json", "w"), ensure_ascii=False)
     print("errors", OUT["errors"])
