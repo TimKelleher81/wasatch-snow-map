@@ -13,7 +13,7 @@ jobs:
           ln -sfn ../site/t work/t
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install -q numpy pillow
+      - run: pip install -q numpy pillow urllib3
       - run: python3 work/refresh.py
       - if: always()
         run: |
@@ -21,3 +21,4 @@ jobs:
           import json;d=json.load(open('site/data.json'));r=d['rx']
           print('CHECK fetched',d['fetched'],'errors',d.get('errors'),'radar',r['radar'][-1],{k:len(d[k]) for k in('snotel','wx','points','zones')},'cells',len(d['grid']['cells']),'cams',len(d['udot']['cams']),'signs',len(d['udot']['signs']))"
           ls -la --time-style=full-iso site/t/radar_* site/t/goes_*
+          python3 -c "import json;[print('STEP',x) for x in json.load(open('site/status.json'))['steps']]"

@@ -30,7 +30,7 @@ jobs:
           ln -sfn ../site/t work/t
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install numpy pillow
+      - run: pip install numpy pillow urllib3
       # Everything the refresh generates, so a source that fails keeps its data from the last run, not from the bundles.
       - uses: actions/cache/restore@v4
         with:

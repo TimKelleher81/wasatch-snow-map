@@ -1,7 +1,7 @@
 """Fetch every open data source for the Wasatch briefing page.
 Writes data_all.json (+ cam/*.jpg). All times stored as UTC ISO strings."""
 import json, re, time, html, gzip, io, os, math, datetime as dt
-import urllib.request, urllib.parse
+import urllib.parse, urllib3
 from concurrent.futures import ThreadPoolExecutor
 
 W, E, S, N = -112.15, -110.60, 40.15, 41.45          # coverage box
@@ -9,11 +9,14 @@ UA = "WasatchBriefing/0.3 (private guide briefing tool)"
 NOW = dt.datetime.now(dt.timezone.utc)
 OUT = {"fetched": NOW.isoformat(), "bbox": [W, E, S, N], "errors": []}
 
-def raw(u, accept="application/json", tries=4, data=None):
+HTTP = urllib3.PoolManager(maxsize=8)   # keeps connections open between requests instead of reconnecting every time
+def raw(u, accept="application/json", tries=4):
     err = None
     for i in range(tries):
         try:
-            r = urllib.request.urlopen(urllib.request.Request(u, data=data, headers={"User-Agent": UA, "Accept": accept}), timeout=45).read()
+            q = HTTP.request("GET", u, headers={"User-Agent": UA, "Accept": accept}, timeout=45, retries=urllib3.Retry(connect=0, read=0, redirect=5))
+            if q.status >= 400: raise RuntimeError(f"HTTP {q.status} {u}")
+            r = q.data
             if r[:2] == b"\x1f\x8b": r = gzip.decompress(r)
             return r
         except Exception as e:

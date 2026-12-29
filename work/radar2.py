@@ -1,18 +1,22 @@
 """Radar loop (IEM NEXRAD n0q mosaic, 10-min steps), GOES-West IR and visible over the coverage box."""
-import io, json, math, os, time, urllib.request, datetime as dt
+import io, json, math, os, time, urllib3, datetime as dt
 from concurrent.futures import ThreadPoolExecutor
 from PIL import Image
 from tiles import W, E, S, N, OX, OY, tx, ty
 Z = 9
+HTTP = urllib3.PoolManager(maxsize=3)   # reuse a few open connections: IEM is slow to accept new ones
 def fetch(u, tries=4):
     for i in range(tries):
-        try: return urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "WasatchBriefing/0.3"}), timeout=20).read()
+        try:
+            r = HTTP.request("GET", u, headers={"User-Agent": "WasatchBriefing/0.3"}, timeout=40, retries=False)
+            if r.status != 200: raise RuntimeError(f"HTTP {r.status} {u}")
+            return r.data
         except Exception as e:
             err = e; time.sleep(1.5 * (i + 1))
     raise err
 def tile(lay, x, y):
     return Image.open(io.BytesIO(fetch(f"https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/{lay}/{Z}/{x}/{y}.png"))).convert("RGBA")
-POOL = ThreadPoolExecutor(4)   # four tiles at a time, to stay polite to IEM
+POOL = ThreadPoolExecutor(3)   # three tiles at a time, to stay polite to IEM
 def mosaic(lay):
     x0, x1, y0, y1 = tx(W, Z), tx(E, Z), ty(N, Z), ty(S, Z)
     X = range(int(x0) // 256, int(x1) // 256 + 1); Y = range(int(y0) // 256, int(y1) // 256 + 1)
