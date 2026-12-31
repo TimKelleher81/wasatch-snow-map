@@ -1,0 +1,11 @@
+name: Test refresh (temporary)
+on: { push: { branches: [claude/project-thread-kudle8] } }
+permissions: { contents: read }
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q urllib3
+      - run: python3 work/_probe.py
