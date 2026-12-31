@@ -5,25 +5,24 @@ def g(u,h={}):
     except Exception as e: return 0,str(e)[:200].encode(),{}
 T=lambda b:b.decode("utf-8","replace")
 print("START")
-s,b,h=g("https://api.snowbird.com/robots.txt"); print("ROB",s,T(b)[:300])
-for k in("lifts","trails","snow-reports"):
-    s,b,h=g("https://api.snowbird.com/api/v1/dor/agent-friendly/"+k); print("\nSB",k,s,h.get("Content-Type"),len(b)); t=T(b); print(t[:2500]);
-    for w in("Cirque","Baldy","Provo","Boundary","Connection"):
-        for m in list(re.finditer(w,t))[:2]: print("   >",w,t[max(0,m.start()-120):m.start()+260].replace("\n"," "))
-s,b,h=g("https://www.snowbird.com/the-mountain/mountain-report/lift-trail-report/");t=T(b)
-for m in list(re.finditer("agent-friendly",t))[:2]: print("SBCTX",t[max(0,m.start()-500):m.start()+300].replace("\n"," "))
-for u in("https://alta-webcams.sfo3.cdn.digitaloceanspaces.com/Collins_Snow_Stake.jpg","https://b15.hdrelay.com/camera/544432bd-3910-4888-aa9f-14b6f51a7eb5/snapshot"):
-    s,b,h=g(u); print("IMG",u[-50:],s,h.get("Content-Type"),len(b),h.get("Last-Modified"),b[:4])
-s,b,h=g("https://www.snowbird.com/the-mountain/webcams/view-all-webcams/");t=T(b)
-for m in list(re.finditer("hdrelay",t))[:2]: print("CAMCTX",t[max(0,m.start()-300):m.start()+200].replace("\n"," "))
-s,b,h=g("https://v4.mtnfeed.com/static/js/main.js");t=T(b); print("\nMTN",s,len(t))
-for m in sorted({x for x in re.findall(r"[\"'`]((?:https?:)?//[^\"'`\s]{5,140}|/[a-z][\w/.-]*(?:feed|json|api|status|report)[\w/.?=&${}-]*)[\"'`]",t) if "w3.org" not in x})[:50]: print("  ",m[:170])
-s,b,h=g("https://www.solitudemountain.com/mountain-and-village/conditions-and-maps");t=T(b)
-for m in list(re.finditer("mtnfeed",t))[:4]: print("SOLCTX",t[max(0,m.start()-300):m.start()+400].replace("\n"," "))
-s,b,h=g("https://www.brightonresort.com/conditions");t=T(b)
-js=sorted({x for x in re.findall(r'/_next/static/chunks/[^"\\\s]+\.js',t)}); print("\nBRI chunks",len(js)); hits=set()
-for j in js[:70]:
-    s,b,h=g("https://www.brightonresort.com"+j); x=T(b)
-    for m in re.findall(r'["\'`]((?:https?://[^"\'`\s]*|/api/[^"\'`\s]*))["\'`]',x):
-        if re.search(r"api|feed|report|lift|status|condition",m,re.I) and not re.search("sanity|google|facebook|w3.org",m): hits.add(m[:170])
-print("\n".join(sorted(hits)[:60]))
+s,b,h=g("https://v4.mtnfeed.com/robots.txt"); print("ROB mtnfeed",s,T(b)[:200].replace("\n","|"))
+s,b,h=g("https://v4.mtnfeed.com/static/js/main.js");t=T(b)
+for w in("mtnpowder.com","resortPath","resorts/","bearerToken","feed"):
+    for m in list(re.finditer(re.escape(w),t))[:3]: print("MJS",w,"::",t[max(0,m.start()-160):m.start()+260].replace("\n"," "))
+for u in("https://v4.mtnfeed.com/resorts/solitude.json",):
+    s,b,h=g(u); x=re.sub(r'("bearerToken":\s*")[^"]+',r'\1***',T(b)); print("SOLJSON",s,h.get("Content-Type"),len(b),x[:1500])
+s,b,h=g("https://img.hdrelay.com/frames/8611e276-7ee5-42c0-b8cd-d9e1890e1cd4/default/last.jpg"); print("SBSTAKE",s,h.get("Content-Type"),len(b),h.get("Last-Modified"))
+s,b,h=g("https://alta-webcams.sfo3.cdn.digitaloceanspaces.com/Collins_Snow_Stake.jpg"); print("ALTASTAKE",{k:v for k,v in h.items() if k.lower() in("date","last-modified","etag","age","cache-control")})
+s,b,h=g("https://www.skiutah.com/snowreport");t=T(b)
+i=t.find("/members/nordic-valley/snowreport"); 
+for m in re.finditer(r"/members/([a-z-]+)/snowreport",t): pass
+txt=re.sub(r"\s+"," ",re.sub(r"<[^>]+>","|",re.sub(r"<script.*?</script>|<style.*?</style>","",t,flags=re.S))); txt=re.sub(r"(\| ?)+","| ",txt)
+j=txt.find("Snow Report"); k=txt.find("Powder Mountain"); print("SKIU",txt[max(0,k-1800):k+1800])
+print("SKIU2",[txt[m.start()-200:m.start()+300] for m in list(re.finditer(r"Updated|updated|Opening|Lifts",txt))[:5]])
+s,b,h=g("https://www.skiutah.com/members/powder-mountain/snowreport");t=T(b)
+txt=re.sub(r"\s+"," ",re.sub(r"<[^>]+>","|",re.sub(r"<script.*?</script>|<style.*?</style>","",t,flags=re.S))); txt=re.sub(r"(\| ?)+","| ",txt); 
+for w in("Lifts","Hours","pdated","Status","24"): 
+    for m in list(re.finditer(w,txt))[:2]: print("PM",w,"::",txt[max(0,m.start()-150):m.start()+250])
+s,b,h=g("https://www.skiutah.com/members/brighton/snowreport");t=T(b);txt=re.sub(r"\s+"," ",re.sub(r"<[^>]+>","|",re.sub(r"<script.*?</script>|<style.*?</style>","",t,flags=re.S))); txt=re.sub(r"(\| ?)+","| ",txt); k=txt.find("Lifts Open"); print("BRISU",s,txt[max(0,k-900):k+900])
+s,b,h=g("https://www.solitudemountain.com/mountain-and-village/webcams");t=T(b)
+for m in list(re.finditer("Solitude Snow Stake",t))[:1]: print("SOLSTK",re.findall(r'(?:src|href)="([^"]+)"',t[m.start()-2500:m.start()]))
