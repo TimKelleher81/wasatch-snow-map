@@ -1,5 +1,5 @@
-name: Test refresh (temporary)
-on: { push: { branches: [claude/project-thread-kudle8] } }
+name: Test refresh
+on: { push: { branches: ["claude/project-thread-kudle8"] } }
 permissions: { contents: read }
 jobs:
   t:
@@ -7,5 +7,17 @@ jobs:
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
-      - run: pip install -q urllib3
-      - run: python3 work/_probe.py
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: |
+          pip install -q pillow urllib3 tzdata
+          for f in bundle-*.zip; do unzip -q -o "$f"; done; git checkout -- .
+          echo START
+          python3 work/resorts.py --debug || true
+          echo SECOND; python3 work/resorts.py | tail -8 || true
+          cat work/resorts.json | tr -d '\n' | cut -c1-6000; echo
+          python3 -c "
+          import glob,base64,io
+          from PIL import Image
+          for f in sorted(glob.glob('work/stake/*.jpg')):
+              i=Image.open(f); print('SZ',f,i.size); i.thumbnail((420,420)); b=io.BytesIO(); i.save(b,'JPEG',quality=55); print('IMG',f.split('/')[-1],base64.b64encode(b.getvalue()).decode())"
