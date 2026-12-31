@@ -94,7 +94,7 @@ def skiutah():
     a, b = when(iso(min(ups))), when(iso(max(ups)))
     return {"as_of": a if a == b else f"{a} to {b}", "rows": rows}
 
-def solitude_stake():   # a live video; YouTube keeps a recent still of it
+def solitude_stake(prev):   # a live video; YouTube keeps a recent still of it
     h = text("https://www.solitudemountain.com/mountain-and-village/webcams")
     ids = list(dict.fromkeys(re.findall(r"youtube\.com/embed/([\w-]{11})", h)))
     for i in ids:
@@ -104,17 +104,39 @@ def solitude_stake():   # a live video; YouTube keeps a recent still of it
         if "stake" in t.lower(): return f"https://i.ytimg.com/vi/{i}/maxresdefault_live.jpg"
     raise RuntimeError("no snow stake video on the webcams page")
 
+BRIGHTON_STAKE = {"img": "cam/stake_brighton.jpg", "t": None, "src": "https://www.youtube.com/live/Td_TS5-mCSI", "note": "Live video", "vid": "Td_TS5-mCSI"}
+def brighton_stake(prev):   # also a live video, but Brighton's own pages don't list it
+    still = "https://i.ytimg.com/vi/%s/sddefault_live.jpg"
+    # A restarted stream can get a new address. If the picture is gone or hasn't changed for two hours, look on Brighton's channel.
+    try:
+        r = get(still % prev["vid"]); same = hashlib.sha256(r.data).hexdigest() == prev.get("sha")
+        if not same or (NOW - dt.datetime.fromisoformat(prev["t"].replace("Z", "+00:00"))).total_seconds() < 7200: return r
+    except RuntimeError as e: r = None; print("   Brighton stake:", e)
+    vid = find_live_stake(text("https://www.youtube.com/@brightonresort9647/streams"))
+    if not vid or vid == prev["vid"]:
+        if r: return r
+        raise RuntimeError("no live snow stake video on Brighton's channel")
+    r = get(still % vid); prev.update(vid=vid, src="https://www.youtube.com/live/" + vid); print("   Brighton stake moved to", vid)
+    return r
+def find_live_stake(h):   # the live video with "stake" in its title on a channel's Live page
+    for part in h.split('"lockupViewModel":')[1:]:
+        title = re.search(r'"lockupMetadataViewModel":\{"title":\{"content":"([^"]+)"', part); vid = re.search(r'"videoId":"([\w-]{11})"', part)
+        if title and vid and "stake" in title[1].lower() and "BADGE_STYLE_LIVE" in part: return vid[1]
+
 def stake(name, url, prev):
-    r = get(url() if callable(url) else url); sha = hashlib.sha256(r.data).hexdigest()
+    u = url(prev) if callable(url) else url
+    r = get(u) if isinstance(u, str) else u; sha = hashlib.sha256(r.data).hexdigest()
     if prev.get("sha") == sha and os.path.exists(f"stake/stake_{name}.jpg"): return {}   # same picture as last time: keep its time
-    im = Image.open(io.BytesIO(r.data)).convert("RGB"); im.thumbnail((960, 960)); os.makedirs("stake", exist_ok=True)
+    im = Image.open(io.BytesIO(r.data)).convert("RGB")
+    if im.width * 3 == im.height * 4: im = im.crop((0, im.height // 8, im.width, im.height - im.height // 8))   # YouTube pads 16:9 video to 4:3
+    im.thumbnail((960, 960)); os.makedirs("stake", exist_ok=True)
     im.save(f"stake/stake_{name}.jpg", quality=80)
     lm = r.headers.get("Last-Modified")
     t = dt.datetime.strptime(lm, "%a, %d %b %Y %H:%M:%S %Z").replace(tzinfo=dt.timezone.utc) if lm else NOW
     return {"t": iso(t), "sha": sha}
 STAKES = {"Alta": ("alta", "https://alta-webcams.sfo3.cdn.digitaloceanspaces.com/Collins_Snow_Stake.jpg"),
           "Snowbird": ("snowbird", "https://img.hdrelay.com/frames/8611e276-7ee5-42c0-b8cd-d9e1890e1cd4/default/last.jpg"),
-          "Solitude": ("solitude", solitude_stake)}
+          "Brighton": ("brighton", brighton_stake), "Solitude": ("solitude", solitude_stake)}
 SOURCE = {"Alta": alta, "Snowbird": snowbird, "Brighton": brighton, "Solitude": solitude}
 
 DEBUG = "--debug" in sys.argv
@@ -125,7 +147,8 @@ if __name__ == "__main__":
         try: new = SOURCE[n](); r.pop("hours", None); r.update({"upd": None, "uphill": None, **new, "t": iso(NOW)}); print("OK  ", n, r["lifts"], r.get("trails"), r["n24"])
         except Exception as e: bad.append(n); print("FAIL", n, repr(e)[:200])
         if n in STAKES:
-            try: r["stake"].update(stake(*STAKES[n], r["stake"])); print("OK  ", n, "stake", r["stake"]["t"])
+            s = r.get("stake") or dict(BRIGHTON_STAKE)   # the bundled file has none for Brighton
+            try: s.update(stake(*STAKES[n], s)); r["stake"] = s; print("OK  ", n, "stake", s["t"])
             except Exception as e: bad.append(n + " stake"); print("FAIL", n, "stake", repr(e)[:200])
     try: D["skiutah"].update(skiutah(), t=iso(NOW)); print("OK   Ski Utah", D["skiutah"]["as_of"], [q[:3] for q in D["skiutah"]["rows"]])
     except Exception as e: D["skiutah"].setdefault("t", old); bad.append("Ski Utah"); print("FAIL Ski Utah", repr(e)[:200])
