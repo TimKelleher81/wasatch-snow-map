@@ -1,0 +1,10 @@
+name: Test refresh
+on: { push: { branches: ["claude/project-thread-kudle8"] } }
+permissions: { contents: read }
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install -q pillow urllib3 tzdata && python3 work/_probe.py
