@@ -17,6 +17,7 @@ STEPS = [
   ("UAC forecasts & observations", ["python3", "fetch_uac.py"], 300),
   ("UAC parse", ["python3", "uac_api.py"], 120),
   ("Alta lifts & road", ["python3", "alta.py"], 120),
+  ("resort status & snow stakes", ["python3", "resorts.py"], 180),
   ("air quality", ["python3", "aq.py"], 180),
   ("NWS mountain weather, SNOTEL history", ["python3", "fetch_misc.py"], 180),
   ("build pass 1", ["python3", "build3.py"], 300),

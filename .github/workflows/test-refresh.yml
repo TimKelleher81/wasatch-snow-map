@@ -4,20 +4,19 @@ permissions: { contents: read }
 jobs:
   t:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
+      - run: pip install -q numpy pillow urllib3
       - run: |
-          pip install -q pillow urllib3 tzdata
-          for f in bundle-*.zip; do unzip -q -o "$f"; done; git checkout -- .
+          for f in bundle-*.zip; do unzip -q -o "$f"; done; git checkout -- .; ln -sfn ../site/t work/t
           echo START
-          python3 work/resorts.py --debug || true
-          echo SECOND; python3 work/resorts.py | tail -8 || true
-          cat work/resorts.json | tr -d '\n' | cut -c1-6000; echo
-          python3 -c "
-          import glob,base64,io
-          from PIL import Image
-          for f in sorted(glob.glob('work/stake/*.jpg')):
-              i=Image.open(f); print('SZ',f,i.size); i.thumbnail((420,420)); b=io.BytesIO(); i.save(b,'JPEG',quality=55); print('IMG',f.split('/')[-1],base64.b64encode(b.getvalue()).decode())"
+          (cd work && python3 resorts.py --debug) | cut -c1-900 || true
+          python3 work/refresh.py
+          python3 work/assemble.py; ls -l site/cam/stake*
+          python3 - <<'P'
+          import json
+          D=json.load(open('site/data.json')); print('DJ',json.dumps({'resorts':D['resorts'],'home':{'storm':D['home'].get('storm')},'on':[(a['area'],a.get('onset')) for a in D['sh']['areas']]},ensure_ascii=False))
+          P

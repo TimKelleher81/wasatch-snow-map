@@ -17,18 +17,17 @@ def get(u):
 text = lambda u: get(u).data.decode("utf-8", "replace")
 def when(s):   # "Thu 10:31 AM", mountain time
     return dt.datetime.fromisoformat(s.replace("Z", "+00:00")).astimezone(MT).strftime("%a %-I:%M %p")
-num = lambda v: None if v is None or not re.search(r"\d", str(v)) else round(float(re.search(r"\d+(\.\d+)?", str(v))[0]), 1)
-norm = lambda s: re.sub(r"[^a-z]", "", s.lower())
+num = lambda v: None if v is None or not re.search(r"\d", str(v)) else float(re.search(r"\d+(\.\d+)?", str(v))[0])
+norm = lambda s: re.sub(r"[^a-z]", "", re.sub(r"\bmount\b", "mt", s.lower()))
 
 # Approximate map positions. Only places the resort still reports on are shown.
 ALTA_AREAS = {"High Traverse": [40.5815, -111.6455], "Main Street": [40.5842, -111.6462], "Ballroom": [40.5745, -111.64], "Backside": [40.574, -111.6452], "East Baldy Traverse": [40.569, -111.6312], "Devil's Castle": [40.569, -111.618], "Mt Baldy": [40.5715, -111.638], "Rock N' Roll": [40.5712, -111.6188], "Catherine's Area": [40.5738, -111.6065], "Supreme Bowl": [40.5722, -111.6128], "East Castle": [40.5688, -111.6105], "Summer Road": [40.578, -111.624]}
 ALTA_GATES = {"Sugarloaf Pass": [40.5652, -111.6318], "Keyhole": [40.583, -111.651], "White Cliffs": [40.585, -111.6494], "Blackjack Traverse": [40.581, -111.6527]}
-BIRD_AREAS = {"Cirque Traverse": [40.564, -111.653], "Gad 2 Boundary": [40.56, -111.664], "High Baldy": [40.566, -111.6405], "Mineral Basin": [40.5552, -111.6316], "Road to Provo": [40.5552, -111.6445], "Peruvian Gulch": [40.5772, -111.6522], "Snowbird/Alta Connection": [40.5672, -111.6355]}
+BIRD_AREAS = {"Cirque Traverse": [40.564, -111.653], "High Baldy": [40.566, -111.6405], "Road to Provo": [40.5552, -111.6445]}
 def place(live, pos):   # live: [(name, status)] → [[our name, status, position]]
     out = []
     for n, ll in pos.items():
-        k = norm(n)[:9]
-        hit = [s for m, s in live if norm(m).startswith(k)]
+        hit = [s for m, s in live if norm(n) in norm(m)]
         if hit: out.append([n, hit[0], ll])
         else: print("   no live status for", n)
     return out
@@ -58,7 +57,7 @@ def snowbird():   # Snowbird publishes these for programs to read
     except Exception as e: n24 = None; print("   snow report:", str(e)[:120])
     if DEBUG:
         from collections import Counter
-        print("   ", Counter((t["Sector"], t["Status"]) for t in T), Counter(l["Status"] for l in L), len(T), [t["Name"] for t in T if re.search("bald|bound|travers|provo|connect|gulch", t["Name"], re.I)], s[:900])
+        print("   ", Counter((t["Sector"], t["Status"]) for t in T), Counter(t["Difficulty"] for t in T), Counter(l["Status"] for l in L), len(T), [t["Name"] for t in T if re.search("bald|bound|travers|provo|connect|gulch", t["Name"], re.I)], s[:900])
     return {"lifts": [sum(map(op, L)), len(L)], "trails": [sum(map(op, T)), len(T)], "n24": n24, "lifts_hold": hold,
             "lifts_closed": [l["Name"] for l in L if not op(l) and l["Name"] not in hold],
             "areas": place([(t["Name"], t["Status"].capitalize()) for t in T], BIRD_AREAS)}
@@ -78,7 +77,7 @@ def solitude():   # Solitude's own report needs a private key, so this is what i
     h = text("https://www.skiutah.com/members/solitude/snowreport")
     n = lambda what: [int(x) for x in re.search(r'"value":\s*"(\d+)/(\d+)"[^>]*?aria-label="amount of ' + what, h).groups()]
     p = plain(h); u = re.search(r"updated \| (20\d\d-\d\d-\d\d \d\d:\d\d[^|]*)\|", p); s = re.search(r"Past 24 HR\| (\d+)", p)
-    return {"lifts": n("lift"), "trails": n("terrain"), "n24": num(s and s[1]), "lifts_closed": [], "lifts_hold": [], "areas": [], "upd": u and when(u[1].strip())}
+    return {"lifts": n("lift"), "trails": n("terrain"), "n24": num(s and s[1]), "lifts_closed": [], "lifts_hold": [], "areas": [], "via": "Ski Utah", "upd": u and when(u[1].strip())}
 
 SKIUTAH = {"Deer Valley": [40.637, -111.478], "Park City Mountain": [40.651, -111.508], "Snowbasin": [41.216, -111.857], "Powder Mountain": [41.379, -111.781], "Sundance": [40.392, -111.579], "Nordic Valley": [41.311, -111.865]}
 def skiutah():

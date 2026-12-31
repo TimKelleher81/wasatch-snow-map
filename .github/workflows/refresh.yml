@@ -108,9 +108,20 @@ jobs:
             site/status.json
           key: state-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: state-
+      # Kept apart from the list above: changing that list makes GitHub forget everything saved under it.
+      - uses: actions/cache/restore@v4
+        with:
+          path: &resorts |
+            work/resorts.json
+            work/stake
+          key: resorts-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: resorts-
       - name: Fetch everything else and rebuild
         env: { UAC_TOKEN: "${{ secrets.UAC_TOKEN }}" }
         run: python3 work/refresh.py
+      - uses: actions/cache/save@v4
+        if: always()
+        with: { path: *resorts, key: "resorts-${{ github.run_id }}-${{ github.run_attempt }}" }
       - uses: actions/cache/save@v4
         if: always()
         with:
@@ -137,6 +148,8 @@ jobs:
       - id: state
         uses: actions/cache/restore@v4
         with: { path: *state, key: "state-newest", restore-keys: state- }
+      - uses: actions/cache/restore@v4
+        with: { path: *resorts, key: "resorts-newest", restore-keys: resorts- }
       - uses: actions/cache/restore@v4
         with: { path: *radar, key: "radar-newest", restore-keys: radar- }
       - uses: actions/cache/restore@v4
