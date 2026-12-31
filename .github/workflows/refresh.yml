@@ -154,6 +154,13 @@ jobs:
       - id: deploy
         if: steps.state.outputs.cache-matched-key != ''
         uses: actions/deploy-pages@v4
+        continue-on-error: true
+        with: { artifact_name: "site-${{ github.job }}" }
+      # GitHub sometimes can't see the upload yet, seconds after it finished: wait a little and try once more.
+      - if: steps.deploy.outcome == 'failure'
+        run: sleep 30
+      - if: steps.deploy.outcome == 'failure'
+        uses: actions/deploy-pages@v4
         with: { artifact_name: "site-${{ github.job }}" }
   publish-radar:
     needs: radar
