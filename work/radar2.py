@@ -8,7 +8,7 @@ HTTP = urllib3.PoolManager(maxsize=3)   # reuse a few open connections: IEM is s
 def fetch(u, tries=4):
     for i in range(tries):
         try:
-            r = HTTP.request("GET", u, headers={"User-Agent": "WasatchBriefing/0.3"}, timeout=40, retries=False)
+            r = HTTP.request("GET", u, headers={"User-Agent": "WasatchBriefing/0.3"}, timeout=40, retries=urllib3.Retry(connect=0, read=0, redirect=3))   # IEM sometimes redirects a tile
             if r.status != 200: raise RuntimeError(f"HTTP {r.status} {u}")
             return r.data
         except Exception as e:
