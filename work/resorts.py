@@ -104,7 +104,7 @@ def solitude_stake(prev):   # a live video; YouTube keeps a recent still of it
         if "stake" in t.lower(): return f"https://i.ytimg.com/vi/{i}/maxresdefault_live.jpg"
     raise RuntimeError("no snow stake video on the webcams page")
 
-BRIGHTON_STAKE = {"img": "cam/stake_brighton.jpg", "t": None, "src": "https://www.youtube.com/live/Td_TS5-mCSI", "note": "Live video", "vid": "Td_TS5-mCSI"}
+BRIGHTON_STAKE = {"img": "cam/stake_brighton.jpg", "t": None, "src": "https://www.youtube.com/live/Td_TS5-mCSI", "note": "tap for live video", "vid": "Td_TS5-mCSI"}
 def brighton_stake(prev):   # also a live video, but Brighton's own pages don't list it
     still = "https://i.ytimg.com/vi/%s/sddefault_live.jpg"
     # A restarted stream can get a new address. If the picture is gone or hasn't changed for two hours, look on Brighton's channel.
